@@ -33,20 +33,20 @@ Call `search_assets` with what the user gave you, unchanged. Don't strip a URL d
 
 Narrow a fragment search with `types` when the user names the kind of asset, for example `["TABLE"]` or `["LOOKER_DASHBOARD", "LOOKER_LOOK"]`. Values: `TABLE`, `DATASET`, `ROUTINE`, `LOOKER_DASHBOARD`, `LOOKER_LOOK`, `LOOKER_EXPLORE`, `LOOKER_STUDIO_REPORT`, `LOOKER_STUDIO_DATASOURCE`, `GOOGLE_SPREADSHEET`, `POWERBI_REPORT`, `URI`, `SERVICE_ACCOUNT`.
 
-Narrow to one BigQuery project with `project` (an id from `list_projects`) when the user names one or a fragment returns too much. For a table, dataset or routine it means "in this project". A BI asset has no project of its own: there it means "reads tables in this project", so say it that way in your answer. URIs and service accounts are left out when `project` is set.
+Narrow to BigQuery projects with `projects` (a list of ids from `list_projects`) when the user names one or more, or a fragment returns too much. For a table, dataset or routine it means "in one of these projects". A BI asset has no project of its own: there it means "reads tables in one of these projects", so say it that way in your answer. URIs and service accounts are left out when `projects` is set.
 
 **Listing instead of searching.** Leave `query` out and set filters to list assets, ordered by project, dataset and name:
 
 | Question | Call |
 | --- | --- |
 | What does this tenant have? | no `query`, no filters: `values` is empty and `extra.counts` has the number of assets per type |
-| Which datasets are in a project? | `types = ["DATASET"]`, `project` |
-| Which tables are in a dataset? | `types = ["TABLE"]`, `project`, `dataset`; add `tableTypes`, for example `["VIEW"]` |
+| Which datasets are in a project? | `types = ["DATASET"]`, `projects = ["<project>"]` |
+| Which tables are in a dataset? | `types = ["TABLE"]`, `projects = ["<project>"]`, `dataset`; add `tableTypes`, for example `["VIEW"]` |
 | Which Looker Studio reports exist? | `types = ["LOOKER_STUDIO_REPORT"]` |
 | Which dashboards and reports use this table? | `sourceTable = "project.dataset.table"`, `types` set to the BI types |
-| Which assets are on a tier? | `alertTypes = ["CRITICAL", "PRIORITY"]`, with `project`, or with `types` that leave out `TABLE` |
+| Which assets are on a tier? | `alertTypes = ["CRITICAL", "PRIORITY"]`, with `projects`, or with `types` that leave out `TABLE` |
 
-A listing whose `types` is left out or includes `TABLE` needs `project` or `sourceTable`; without one the call is rejected. Every filter also narrows a search with a `query`. Page with `extra.nextOffset` as usual, and report `extra.counts` or the page size rather than paging through thousands of rows.
+A listing whose `types` is left out or includes `TABLE` needs `projects` or `sourceTable`; without one the call is rejected. Every filter also narrows a search with a `query`. Page with `extra.nextOffset` as usual, and report `extra.counts` or the page size rather than paging through thousands of rows.
 
 Looker Studio reports, Looker Studio data sources and Google Sheets have **no title** in Masthead: Masthead never reads the report itself, so their `name` is the id. Find them by URL or id. If the user only knows a report's title, ask for its URL.
 
@@ -55,7 +55,7 @@ Looker Studio reports, Looker Studio data sources and Google Sheets have **no ti
 Each row in `values` is an asset, the same shape `get_pipeline_context` uses for sources and destinations. It always has `type`, `uuid` and `name`. Then come the fields of its kind: `project`, `dataset`, `table` and `tableType` for a table; `lookerId`, `title` and `url` for a Looker dashboard or look; `reportId` and `url` for a Looker Studio report; `docId` and `url` for a Google Sheet; `uri` for a URI. Then `lineageType`, `alertType`, `lastLineageAt`, `projectConnected`, `sourceProjects`, `deleted` and `hidden`, each only where it applies. A field with no value is left out, so treat a missing field as "none".
 
 * **One row**: use it.
-* **Several rows**: results are ordered exact match; then the asset's own name (the table of a table, the dataset of a dataset, a title) starting with the query; then its own name containing it; then a table that matches only through its dataset or project; then a match only in the id or URL. A common word still returns many tables: narrow it with `types` or `project`. Take an exact match when there is one. Otherwise show the user the top rows (`type`, `name`, `alertType`) and ask which one they mean. Don't pick one silently.
+* **Several rows**: results are ordered exact match; then the asset's own name (the table of a table, the dataset of a dataset, a title) starting with the query; then its own name containing it; then a table that matches only through its dataset or project; then a match only in the id or URL. A common word still returns many tables: narrow it with `types` or `projects`. Take an exact match when there is one. Otherwise show the user the top rows (`type`, `name`, `alertType`) and ask which one they mean. Don't pick one silently.
 * **More pages**: `extra.nextOffset` is not null. Narrow the query or `types` before paging; call again with `offset = extra.nextOffset` only when the user needs the full list.
 * **No rows**: read `code` and `error`, which say why, and pass the reason on to the user:
 
@@ -86,7 +86,7 @@ Each row in `values` is an asset, the same shape `get_pipeline_context` uses for
 
 To check a specific period for several assets at once, pass `from` (and `to` if needed) to `search_assets`: the same assets come back, and `lastLineageAt` is then the latest edge inside that window, missing when there is none. Leave them out for the first search, so an asset last active long ago still shows when.
 
-No `lineageType` (datasets, Looker Studio data sources) means the asset is not a lineage node: there is nothing to trace from it. For a dataset, list its tables instead: `search_assets` with `types = ["TABLE"]`, `project` and `dataset`.
+No `lineageType` (datasets, Looker Studio data sources) means the asset is not a lineage node: there is nothing to trace from it. For a dataset, list its tables instead: `search_assets` with `types = ["TABLE"]`, `projects = ["<project>"]` and `dataset`.
 
 ### Step 4: Trace with `get_lineage`
 
