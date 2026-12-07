@@ -102,7 +102,7 @@ The `operations` array contains atomic actions in their strict execution order:
            └── 4. RESERVATION_CONFIG
 ```
 
-A row with two reservations repeats steps 1 and 2 for each reservation, then lists one `ALLOW_FLEXIBLE_ASSIGNMENT` per reservation. Match the operations by their `reservation` value.
+A row with two reservations repeats steps 1 and 2 for each reservation, then lists one `ALLOW_FLEXIBLE_ASSIGNMENT` per reservation. Tie each reservation's operations together by its name, which the operations write in three forms: `reservation` is `<project>:<location>.<id>` on `CREATE_RESERVATION`, `ALTER_RESERVATION` and `ALLOW_FLEXIBLE_ASSIGNMENT`; `ENABLE_FLUID_AUTOSCALING` carries the parts as `project`, `location` and `reservation_id`; `RESERVATION_CONFIG` writes `projects/<project>/locations/<location>/reservations/<id>` (or `none` for on-demand).
 
 > [!IMPORTANT]
 > **Execution Interface Hierarchy: SQL DDL First**:
@@ -211,7 +211,7 @@ ORDER BY project_id, reservation_name"
 
 - **Overwriting Fluid Autoscaling**: Replacing the `preflight_fluid_autoscaling_reservations` array instead of appending new entries.
 - **Treating `"reservation": "none"` as Missing**: Mistaking `"none"` for an unassigned error rather than deliberate on-demand routing.
-- **Inconsistent Identifier Substitution**: Using different names for `BQ_ADMIN_PROJECT`, `STANDARD_RESERVATION_ID` or `ENTERPRISE_RESERVATION_ID` across different steps of the same recommendation.
+- **Inconsistent Identifier Substitution**: Using different names for `BQ_ADMIN_PROJECT` or a `<EDITION>_RESERVATION_ID` placeholder across different steps of the same recommendation.
 - **Merging Placeholders**: Giving `STANDARD_RESERVATION_ID` and `ENTERPRISE_RESERVATION_ID` the same name. They are two new reservations of different editions in one row.
 - **Stacking Rows on One Reservation**: Applying several rows that resize the same existing reservation. Each row is sized on its own, as if the others were not applied, so their sizes do not add up: apply one of them, then wait for the recommendations to refresh.
 - **Applying Half of a Two-Reservation Row**: Creating only one of the reservations and routing only its workload, then expecting the row's `savings_30d`.

@@ -28,7 +28,7 @@ Each element of `principals` is one BigQuery assignment to create, with every `O
 | `job_type` | the `job_type` option: `QUERY` or `PIPELINE` (load, copy, extract). A principal running both kinds appears twice, once per kind—create both assignments |
 | `email` | display only; never derive `principal` from it yourself |
 
-`reservation` may name a reservation that does not exist yet (`BQ_ADMIN_PROJECT` / `STANDARD_RESERVATION_ID` / `ENTERPRISE_RESERVATION_ID` placeholders): create it first with the row's `CREATE_RESERVATION` action, then use the same name here.
+`reservation` may name a reservation that does not exist yet (`BQ_ADMIN_PROJECT` / `<EDITION>_RESERVATION_ID` placeholders, such as `STANDARD_RESERVATION_ID`): create it first with the row's `CREATE_RESERVATION` action, then use the same name here.
 
 ---
 
