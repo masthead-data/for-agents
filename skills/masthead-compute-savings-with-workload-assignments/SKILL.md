@@ -211,8 +211,8 @@ ORDER BY project_id, reservation_name"
 
 - **Overwriting Fluid Autoscaling**: Replacing the `preflight_fluid_autoscaling_reservations` array instead of appending new entries.
 - **Treating `"reservation": "none"` as Missing**: Mistaking `"none"` for an unassigned error rather than deliberate on-demand routing.
-- **Inconsistent Identifier Substitution**: Using different names for `BQ_ADMIN_PROJECT` or `RESERVATION_ID` across different steps of the same recommendation.
-- **Merging Placeholders**: Giving `RESERVATION_ID` and `ENTERPRISE_RESERVATION_ID` the same name. They are two new reservations of different editions in one row.
+- **Inconsistent Identifier Substitution**: Using different names for `BQ_ADMIN_PROJECT`, `STANDARD_RESERVATION_ID` or `ENTERPRISE_RESERVATION_ID` across different steps of the same recommendation.
+- **Merging Placeholders**: Giving `STANDARD_RESERVATION_ID` and `ENTERPRISE_RESERVATION_ID` the same name. They are two new reservations of different editions in one row.
 - **Applying Half of a Two-Reservation Row**: Creating only one of the reservations and routing only its workload, then expecting the row's `savings_30d`.
 - **Ignoring `UNMET_PERFORMANCE` Warnings**: Moving performance-sensitive models to lower slot tiers when simulations flagged unmet latency thresholds.
 - **Applying Sub-Zero Savings**: Implementing recommendations where `savings_30d < 0`.
