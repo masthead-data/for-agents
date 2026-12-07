@@ -13,7 +13,7 @@ This reference provides the canonical SQL DDL and CLI commands for configuring B
 
 Triggered when the recommendation establishes a new reservation for an unreserved or consolidated workload group.
 
-- **Placeholders**: If `reservation` in the recommendation contains `BQ_ADMIN_PROJECT:location.RESERVATION_ID`, replace with the customer's reservation admin project and designated reservation name consistently across all operations.
+- **Placeholders**: A reservation that does not exist yet is named with placeholders, `BQ_ADMIN_PROJECT:location.STANDARD_RESERVATION_ID` or `BQ_ADMIN_PROJECT:location.ENTERPRISE_RESERVATION_ID` after its edition. Replace them with the customer's reservation admin project and designated reservation name consistently across all operations. A row that creates two reservations has both: give each its own name and use that name wherever its placeholder appears (`ENABLE_FLUID_AUTOSCALING`, `ALLOW_FLEXIBLE_ASSIGNMENT`, `RESERVATION_CONFIG`). The templates below write `RESERVATION_ID` for either.
 - **Baseline Slots**: Set `slot_capacity` from the operation. It is always `0`: the savings are simulated on autoscaling alone, with no baseline.
 - **Max Autoscaling**: Set `autoscale_max_slots` to the exact value from the operation.
 - **Edition**: Set `edition` (`STANDARD`, `ENTERPRISE`, or `ENTERPRISE_PLUS`) from the operation.
