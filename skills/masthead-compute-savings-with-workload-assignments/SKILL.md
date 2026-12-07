@@ -70,6 +70,7 @@ ORDER BY savings_30d DESC"
 #### Row Contract & Rules
 
 - **Alternative End-States**: Each row is an independently simulated plan for a workload group. **Rows whose operations touch the same reservation are mutually exclusive alternative end-states, not composable steps.** Select the row yielding the highest verified savings and skip alternatives.
+- **Several Reservations in One Row**: A row can size two reservations: a Standard one for the workload that can run on Standard, and an Enterprise one for the workload that needs Enterprise features. The operations for both belong to the same recommendation and its `savings_30d` counts both: **apply all of them, or none**. `overview.alternatives` lists the layouts that were compared (`reservation`, `edition`, `autoscaleMaxSlots`, `costSavings`, `status`); the `SELECTED` ones make up the row, the others explain why a layout was not chosen.
 - **Negative Savings**: Discard any row where `savings_30d <= 0` (the simulated setup costs *more* than the status quo).
 - **Recalculation Freshness**: Check `last_updated_time`. Rows are regenerated periodically; re-verify before finalizing a proposal.
 
@@ -101,6 +102,8 @@ The `operations` array contains atomic actions in their strict execution order:
            └── 4. RESERVATION_CONFIG
 ```
 
+A row with two reservations repeats steps 1 and 2 for each reservation, then lists one `ALLOW_FLEXIBLE_ASSIGNMENT` per reservation. Match the operations by their `reservation` value.
+
 > [!IMPORTANT]
 > **Execution Interface Hierarchy: SQL DDL First**:
 > Always use native **BigQuery SQL DDL** (`CREATE/ALTER RESERVATION`, `ALTER PROJECT`, `CREATE/DROP ASSIGNMENT`) as the primary execution method. Use the **`bq` CLI tool only when BigQuery SQL DDL is not available**—specifically for reservation-scoped IAM policies in `ALLOW_FLEXIBLE_ASSIGNMENT`—or for discovery queries (`bq query`).
@@ -122,6 +125,7 @@ When guiding BigQuery actions, follow the engineering hierarchy: **Native SQL DD
 
 - **Baseline Capacity**: Set `slot_capacity` from the operation, on `ALTER_RESERVATION` too. It is always `0` (autoscale-only: the savings are simulated with no baseline).
 - **Max Autoscaling**: Set `autoscale_max_slots` from the recommendation.
+- **Edition**: Take `edition` from the operation. In a row with two reservations they differ (`STANDARD` and `ENTERPRISE`); never merge them into one reservation.
 - **Implementation Hierarchy**:
   1. **SQL DDL**: Native BigQuery SQL ([`CREATE RESERVATION`](https://cloud.google.com/bigquery/docs/reference/standard-sql/data-definition-language#create_reservation) / [`ALTER RESERVATION`](https://cloud.google.com/bigquery/docs/reference/standard-sql/data-definition-language#alter_reservation)).
   2. **Terraform**: Declarative resource [`google_bigquery_reservation`](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/bigquery_reservation).
@@ -141,7 +145,7 @@ When guiding BigQuery actions, follow the engineering hierarchy: **Native SQL DD
 
 ### 3. Permissions (`ALLOW_FLEXIBLE_ASSIGNMENT`)
 
-- Grants `roles/bigquery.resourceEditor` (least-privilege predefined role providing `bigquery.reservations.use`) on the target reservation resource to each identity in `principals`.
+- Grants `roles/bigquery.resourceEditor` (least-privilege predefined role providing `bigquery.reservations.use`) on the target reservation resource to each identity in `principals`. The target is the operation's `reservation`; an operation without it (an older row) targets the row's only reservation.
 - **Implementation Hierarchy** *(Note: BigQuery does not support SQL DDL for reservation-scoped IAM; the Terraform provider does not include a dedicated reservation IAM resource)*:
   1. **Terraform**: Declarative resource [`google_project_iam_member`](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/google_project_iam#google_project_iam_member) with an IAM condition restricting `resource.name` to the specific reservation.
   2. **bq CLI**: Imperative [`bq set-iam-policy --reservation`](https://cloud.google.com/bigquery/docs/reference/bq-cli-reference#bq_set-iam-policy).
@@ -208,6 +212,8 @@ ORDER BY project_id, reservation_name"
 - **Overwriting Fluid Autoscaling**: Replacing the `preflight_fluid_autoscaling_reservations` array instead of appending new entries.
 - **Treating `"reservation": "none"` as Missing**: Mistaking `"none"` for an unassigned error rather than deliberate on-demand routing.
 - **Inconsistent Identifier Substitution**: Using different names for `BQ_ADMIN_PROJECT` or `RESERVATION_ID` across different steps of the same recommendation.
+- **Merging Placeholders**: Giving `RESERVATION_ID` and `ENTERPRISE_RESERVATION_ID` the same name. They are two new reservations of different editions in one row.
+- **Applying Half of a Two-Reservation Row**: Creating only one of the reservations and routing only its workload, then expecting the row's `savings_30d`.
 - **Ignoring `UNMET_PERFORMANCE` Warnings**: Moving performance-sensitive models to lower slot tiers when simulations flagged unmet latency thresholds.
 - **Applying Sub-Zero Savings**: Implementing recommendations where `savings_30d < 0`.
 - **Manual Pipeline Editing**: Attempting to set reservation flags on individual operators or BigQuery adapters instead of using the supported Masthead packages.
