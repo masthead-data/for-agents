@@ -120,7 +120,7 @@ When guiding BigQuery actions, follow the engineering hierarchy: **Native SQL DD
 
 ### 1. Reservation Configuration (`CREATE_RESERVATION` / `ALTER_RESERVATION`)
 
-- **Baseline Capacity**: Always set `slot_capacity = 0` (autoscale-only for cost efficiency).
+- **Baseline Capacity**: Set `slot_capacity` from the operation, on `ALTER_RESERVATION` too. It is always `0` (autoscale-only: the savings are simulated with no baseline).
 - **Max Autoscaling**: Set `autoscale_max_slots` from the recommendation.
 - **Implementation Hierarchy**:
   1. **SQL DDL**: Native BigQuery SQL ([`CREATE RESERVATION`](https://cloud.google.com/bigquery/docs/reference/standard-sql/data-definition-language#create_reservation) / [`ALTER RESERVATION`](https://cloud.google.com/bigquery/docs/reference/standard-sql/data-definition-language#alter_reservation)).
@@ -131,6 +131,7 @@ When guiding BigQuery actions, follow the engineering hierarchy: **Native SQL DD
 ### 2. Fluid Autoscaling (`ENABLE_FLUID_AUTOSCALING`)
 
 - Project-level setting enabling dynamic slot sharing.
+- Listed for every recommendation with a simulated reservation, also without a preceding `CREATE_RESERVATION` / `ALTER_RESERVATION` (the reservation keeps its size): the savings assume it.
 - **Append Only**: Always append the reservation ID to `region-<location>.preflight_fluid_autoscaling_reservations`—**never overwrite** existing entries.
 - **Implementation Hierarchy**:
   1. **SQL DDL**: Native BigQuery SQL ([`ALTER PROJECT SET OPTIONS`](https://cloud.google.com/bigquery/docs/reference/standard-sql/data-definition-language#alter_project)).

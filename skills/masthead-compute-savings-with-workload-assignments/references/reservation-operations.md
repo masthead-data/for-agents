@@ -14,7 +14,7 @@ This reference provides the canonical SQL DDL and CLI commands for configuring B
 Triggered when the recommendation establishes a new reservation for an unreserved or consolidated workload group.
 
 - **Placeholders**: If `reservation` in the recommendation contains `BQ_ADMIN_PROJECT:location.RESERVATION_ID`, replace with the customer's reservation admin project and designated reservation name consistently across all operations.
-- **Baseline Slots**: Always set `slot_capacity = 0`. Production workloads run on dynamic autoscaling for optimal cost efficiency.
+- **Baseline Slots**: Set `slot_capacity` from the operation. It is always `0`: the savings are simulated on autoscaling alone, with no baseline.
 - **Max Autoscaling**: Set `autoscale_max_slots` to the exact value from the operation.
 - **Edition**: Set `edition` (`STANDARD`, `ENTERPRISE`, or `ENTERPRISE_PLUS`) from the operation.
 
@@ -75,7 +75,7 @@ bq mk \
 Triggered when resizing or modifying an existing reservation.
 
 - **Target**: Use the exact existing reservation resource path from `reservation` (`<project>:<location>.<id>`).
-- **Selective Update**: Only modify options that have changed (`autoscale_max_slots` and `edition` if updated).
+- **Options**: Set `autoscale_max_slots` and `slot_capacity` from the operation. `slot_capacity` is always `0`: the savings are simulated on autoscaling alone, so a baseline left on the reservation is billed on top of them. Check the reservation's current baseline first, and stop if a capacity commitment covers it.
 - **Rollback Tracking**: Note `prev_max_reservation_size` in your proposal summary so the operator can roll back if needed.
 
 ### 1. BigQuery SQL DDL
@@ -84,7 +84,10 @@ Documentation: [BigQuery SQL ALTER RESERVATION](https://cloud.google.com/bigquer
 
 ```sql
 ALTER RESERVATION `ADMIN_PROJECT.region-LOCATION.RESERVATION_ID`
-SET OPTIONS (autoscale_max_slots = 400);
+SET OPTIONS (
+  slot_capacity = 0,           -- from "slot_capacity"
+  autoscale_max_slots = 400    -- from "autoscale_max_slots"
+);
 ```
 
 ### 2. Google Terraform Resource
@@ -93,7 +96,9 @@ Documentation: [`google_bigquery_reservation`](https://registry.terraform.io/pro
 
 ```hcl
 resource "google_bigquery_reservation" "reservation" {
-  # Modify autoscale.max_slots on the existing reservation resource
+  # Modify slot_capacity and autoscale.max_slots on the existing reservation resource
+  slot_capacity = 0
+
   autoscale {
     max_slots = 400
   }
@@ -110,6 +115,7 @@ bq update \
   --project_id=ADMIN_PROJECT \
   --location=LOCATION \
   --reservation \
+  --slots=0 \
   --autoscale_max_slots=400 \
   RESERVATION_ID
 ```
@@ -119,6 +125,8 @@ bq update \
 ## 3. `ENABLE_FLUID_AUTOSCALING`
 
 Configures the BigQuery admin project to allow fluid autoscaling across reservations in the region.
+
+The operation is listed for every recommendation with a simulated reservation, also when the reservation keeps its size and no `CREATE_RESERVATION` or `ALTER_RESERVATION` comes before it: the savings assume fluid autoscaling. If the reservation is already in the list, there is nothing to change.
 
 > [!WARNING]
 > **Append Only**: Always inspect the existing project configuration first. Append the new reservation ID to the existing list—**never overwrite** the array, or other reservations in the project will lose fluid autoscaling.
