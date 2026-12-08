@@ -70,6 +70,8 @@ ORDER BY savings_30d DESC"
 #### Row Contract & Rules
 
 - **Alternative End-States**: Each row is an independently simulated plan for a workload group. **Rows whose operations touch the same reservation are mutually exclusive alternative end-states, not composable steps.** Select the row yielding the highest verified savings and skip alternatives.
+- **One Row per Workload**: A data model is routed by one model row, also when it runs from several projects (for example a dev and a production one) or in several locations: the row of the group where it costs the most. A project's on-demand workload is offered to one reservation, also when the project uses several. The parts a row leaves out are listed in its `SKIPPED_WORKLOAD` caveat. If the same model, or the same `principal` + `source_project` + `job_type` in one location, still shows up in two rows, apply one of them and wait for the recommendations to refresh. A model row and a principal row that share a service account are alternatives: they route the same jobs in two ways and each is simulated on its own, so their savings do not add up. Apply one of them and wait for the recommendations to refresh.
+- **Several Reservations in One Row**: A row can size two reservations: a Standard one for the workload that can run on Standard, and an Enterprise one for the workload that needs Enterprise features. The operations for both belong to the same recommendation and its `savings_30d` counts both: **apply all of them, or none**. `overview.alternatives` lists the layouts that were compared (`reservation`, `edition`, `autoscaleMaxSlots`, `costSavings`, `status`); the `SELECTED` ones make up the row, the others explain why a layout was not chosen.
 - **Negative Savings**: Discard any row where `savings_30d <= 0` (the simulated setup costs *more* than the status quo).
 - **Recalculation Freshness**: Check `last_updated_time`. Rows are regenerated periodically; re-verify before finalizing a proposal.
 
@@ -81,7 +83,7 @@ To ensure reliable optimization with **zero performance degradation**, evaluate 
 | --- | --- | --- |
 | `status = 'DRAFT'` | Provisional plan; simulation could not fully verify all workload variables. | **Do not auto-apply.** Prepare proposal for manual engineering review. |
 | `UNMET_PERFORMANCE` | No simulated reservation size met the performance criteria; closest option chosen. | **High Risk.** Workloads may experience latency spikes or miss SLAs. Require human approval and set up latency monitoring. |
-| `SKIPPED_WORKLOAD` | Workload for listed entities (`totalSlotMs`, `repositories`, `sourceProjects`) was excluded from simulation (e.g. models spanning multiple reservations). | **Do not route skipped workloads** and **do not count their slot hours toward savings**. |
+| `SKIPPED_WORKLOAD` | Workload for listed entities (`totalSlotMs`, `repositories`, `sourceProjects`) was excluded from simulation: the row's models or principals also run outside its scope, from another project, in another location or on another reservation. | **Do not add routing for skipped workloads** and **do not count their slot hours toward savings**. Tell the user that a model routed by this row takes its other runs along: a dbt, Dataform or Airflow config routes a model by its ID, wherever it runs. |
 | `MAX_PLAN_PROJECTS` | Workload group exceeded the simulation project limit; costs are plan estimates. | Flag that numbers are theoretical estimates rather than cycle-accurate simulations. |
 | `UNMAPPED_WORKLOAD` | Workloads had no pipeline mapping; costs are plan estimates. | Require manual validation of underlying query patterns. |
 
@@ -100,6 +102,8 @@ The `operations` array contains atomic actions in their strict execution order:
        └── 3. ALLOW_FLEXIBLE_ASSIGNMENT
            └── 4. RESERVATION_CONFIG
 ```
+
+A row with two reservations repeats steps 1 and 2 for each reservation, then lists one `ALLOW_FLEXIBLE_ASSIGNMENT` per reservation. Tie each reservation's operations together by its name, which the operations write in three forms: `reservation` is `<project>:<location>.<id>` on `CREATE_RESERVATION`, `ALTER_RESERVATION` and `ALLOW_FLEXIBLE_ASSIGNMENT`; `ENABLE_FLUID_AUTOSCALING` carries the parts as `project`, `location` and `reservation_id`; `RESERVATION_CONFIG` writes `projects/<project>/locations/<location>/reservations/<id>` (or `none` for on-demand).
 
 > [!IMPORTANT]
 > **Execution Interface Hierarchy: SQL DDL First**:
@@ -120,8 +124,9 @@ When guiding BigQuery actions, follow the engineering hierarchy: **Native SQL DD
 
 ### 1. Reservation Configuration (`CREATE_RESERVATION` / `ALTER_RESERVATION`)
 
-- **Baseline Capacity**: Always set `slot_capacity = 0` (autoscale-only for cost efficiency).
+- **Baseline Capacity**: Set `slot_capacity` from the operation, on `ALTER_RESERVATION` too. It is always `0` (autoscale-only: the savings are simulated with no baseline).
 - **Max Autoscaling**: Set `autoscale_max_slots` from the recommendation.
+- **Edition**: Take `edition` from the operation. In a row with two reservations they differ (`STANDARD` and `ENTERPRISE`); never merge them into one reservation.
 - **Implementation Hierarchy**:
   1. **SQL DDL**: Native BigQuery SQL ([`CREATE RESERVATION`](https://cloud.google.com/bigquery/docs/reference/standard-sql/data-definition-language#create_reservation) / [`ALTER RESERVATION`](https://cloud.google.com/bigquery/docs/reference/standard-sql/data-definition-language#alter_reservation)).
   2. **Terraform**: Declarative resource [`google_bigquery_reservation`](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/bigquery_reservation).
@@ -131,6 +136,7 @@ When guiding BigQuery actions, follow the engineering hierarchy: **Native SQL DD
 ### 2. Fluid Autoscaling (`ENABLE_FLUID_AUTOSCALING`)
 
 - Project-level setting enabling dynamic slot sharing.
+- Listed for every recommendation with a simulated reservation, also without a preceding `CREATE_RESERVATION` / `ALTER_RESERVATION` (the reservation keeps its size): the savings assume it.
 - **Append Only**: Always append the reservation ID to `region-<location>.preflight_fluid_autoscaling_reservations`—**never overwrite** existing entries.
 - **Implementation Hierarchy**:
   1. **SQL DDL**: Native BigQuery SQL ([`ALTER PROJECT SET OPTIONS`](https://cloud.google.com/bigquery/docs/reference/standard-sql/data-definition-language#alter_project)).
@@ -140,7 +146,7 @@ When guiding BigQuery actions, follow the engineering hierarchy: **Native SQL DD
 
 ### 3. Permissions (`ALLOW_FLEXIBLE_ASSIGNMENT`)
 
-- Grants `roles/bigquery.resourceEditor` (least-privilege predefined role providing `bigquery.reservations.use`) on the target reservation resource to each identity in `principals`.
+- Grants `roles/bigquery.resourceEditor` (least-privilege predefined role providing `bigquery.reservations.use`) on the target reservation resource to each identity in `principals`. The target is the operation's `reservation`; an operation without it (an older row) targets the row's only reservation.
 - **Implementation Hierarchy** *(Note: BigQuery does not support SQL DDL for reservation-scoped IAM; the Terraform provider does not include a dedicated reservation IAM resource)*:
   1. **Terraform**: Declarative resource [`google_project_iam_member`](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/google_project_iam#google_project_iam_member) with an IAM condition restricting `resource.name` to the specific reservation.
   2. **bq CLI**: Imperative [`bq set-iam-policy --reservation`](https://cloud.google.com/bigquery/docs/reference/bq-cli-reference#bq_set-iam-policy).
@@ -155,7 +161,7 @@ Routes target workloads to the designated reservation or on-demand (`"none"`):
   - **dbt**: Configure `dbt_project.yml` via `masthead-data/bq_reservations`.
   - **Airflow**: Configure `reservations_config.json` via `airflow-reservations`.
   - *Full package setups and code examples*: See [orchestration-templates.md](references/orchestration-templates.md).
-- **For Principals (`PRINCIPAL`)**: Implement identity-level routing. Each `principals[]` element carries `principal` (assignment identifier), `source_project` (assignee project) and `job_type` (`QUERY` | `PIPELINE`)—one `CREATE ASSIGNMENT` per element, values verbatim:
+- **For Principals (`PRINCIPAL`)**: Implement identity-level routing. Each `principals[]` element carries `principal` (assignment identifier), `source_project` (assignee project) and `job_type` (`QUERY`)—one `CREATE ASSIGNMENT` per element, values verbatim:
   1. **SQL DDL**: Native BigQuery SQL DDL ([`CREATE ASSIGNMENT`](https://cloud.google.com/bigquery/docs/reference/standard-sql/data-definition-language#create_assignment) / [`DROP ASSIGNMENT`](https://cloud.google.com/bigquery/docs/reference/standard-sql/data-definition-language#drop_assignment)) or session variable ([`SET @@reservation`](https://cloud.google.com/bigquery/docs/reference/standard-sql/system-variables)).
   2. **Terraform**: Declarative resource [`google_bigquery_reservation_assignment`](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/bigquery_reservation_assignment).
   3. **bq CLI**: [`bq mk --reservation_assignment`](https://cloud.google.com/bigquery/docs/reference/bq-cli-reference#bq_mk) (with `--principal`) and [`bq rm --reservation_assignment`](https://cloud.google.com/bigquery/docs/reference/bq-cli-reference#bq_rm) when SQL DDL or Terraform is not available.
@@ -206,7 +212,10 @@ ORDER BY project_id, reservation_name"
 
 - **Overwriting Fluid Autoscaling**: Replacing the `preflight_fluid_autoscaling_reservations` array instead of appending new entries.
 - **Treating `"reservation": "none"` as Missing**: Mistaking `"none"` for an unassigned error rather than deliberate on-demand routing.
-- **Inconsistent Identifier Substitution**: Using different names for `BQ_ADMIN_PROJECT` or `RESERVATION_ID` across different steps of the same recommendation.
+- **Inconsistent Identifier Substitution**: Using different names for `BQ_ADMIN_PROJECT` or a `<EDITION>_RESERVATION_ID` placeholder across different steps of the same recommendation.
+- **Merging Placeholders**: Giving `STANDARD_RESERVATION_ID` and `ENTERPRISE_RESERVATION_ID` the same name. They are two new reservations of different editions in one row.
+- **Stacking Rows on One Reservation**: Applying several rows that resize the same existing reservation. Each row is sized on its own, as if the others were not applied, so their sizes do not add up: apply one of them, then wait for the recommendations to refresh.
+- **Applying Half of a Two-Reservation Row**: Creating only one of the reservations and routing only its workload, then expecting the row's `savings_30d`.
 - **Ignoring `UNMET_PERFORMANCE` Warnings**: Moving performance-sensitive models to lower slot tiers when simulations flagged unmet latency thresholds.
 - **Applying Sub-Zero Savings**: Implementing recommendations where `savings_30d < 0`.
 - **Manual Pipeline Editing**: Attempting to set reservation flags on individual operators or BigQuery adapters instead of using the supported Masthead packages.

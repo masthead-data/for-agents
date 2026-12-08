@@ -13,10 +13,12 @@ This reference provides the canonical SQL DDL and CLI commands for configuring B
 
 Triggered when the recommendation establishes a new reservation for an unreserved or consolidated workload group.
 
-- **Placeholders**: If `reservation` in the recommendation contains `BQ_ADMIN_PROJECT:location.RESERVATION_ID`, replace with the customer's reservation admin project and designated reservation name consistently across all operations.
-- **Baseline Slots**: Always set `slot_capacity = 0`. Production workloads run on dynamic autoscaling for optimal cost efficiency.
+- **Placeholders**: A reservation that does not exist yet is named with placeholders, `BQ_ADMIN_PROJECT:location.<EDITION>_RESERVATION_ID` after its edition: `STANDARD_RESERVATION_ID`, `ENTERPRISE_RESERVATION_ID` or `ENTERPRISE_PLUS_RESERVATION_ID`. Replace them with the customer's reservation admin project and designated reservation name consistently across all operations. A row that creates two reservations has both: give each its own name and use that name wherever its placeholder appears (`ENABLE_FLUID_AUTOSCALING`, `ALLOW_FLEXIBLE_ASSIGNMENT`, `RESERVATION_CONFIG`). The templates below write `RESERVATION_ID` for any of them.
+- **Placeholder Scope**: A placeholder names a reservation within its own row only. Two rows that both create `ENTERPRISE_RESERVATION_ID` propose two separate reservations, each sized for its own workload. Putting both rows' workloads on one new reservation was not simulated: apply one row, then wait for the recommendations to refresh.
+- **Baseline Slots**: Set `slot_capacity` from the operation. It is always `0`: the savings are simulated on autoscaling alone, with no baseline.
 - **Max Autoscaling**: Set `autoscale_max_slots` to the exact value from the operation.
 - **Edition**: Set `edition` (`STANDARD`, `ENTERPRISE`, or `ENTERPRISE_PLUS`) from the operation.
+- **Idle Slots**: Set `ignore_idle_slots` to `true`. A `STANDARD` reservation can't share idle slots, and BigQuery rejects `false` for it. The savings are simulated on the reservation's own autoscaling. For `ENTERPRISE` and `ENTERPRISE_PLUS`, `false` is also valid: the reservation then uses idle baseline or committed slots of the same edition before it autoscales.
 
 ### 1. BigQuery SQL DDL
 
@@ -25,10 +27,10 @@ Documentation: [BigQuery SQL CREATE RESERVATION](https://cloud.google.com/bigque
 ```sql
 CREATE RESERVATION `BQ_ADMIN_PROJECT.region-LOCATION.RESERVATION_ID`
 OPTIONS (
-  edition = ENTERPRISE,        -- from "edition"
+  edition = 'ENTERPRISE',      -- from "edition"
   slot_capacity = 0,           -- autoscale only (baseline = 0)
   autoscale_max_slots = 450,   -- from "autoscale_max_slots"
-  ignore_idle_slots = false
+  ignore_idle_slots = true
 );
 ```
 
@@ -43,7 +45,7 @@ resource "google_bigquery_reservation" "reservation" {
   location          = "LOCATION"
   slot_capacity     = 0
   edition           = "ENTERPRISE"
-  ignore_idle_slots = false
+  ignore_idle_slots = true
 
   autoscale {
     max_slots = 450
@@ -64,7 +66,7 @@ bq mk \
   --slots=0 \
   --edition=ENTERPRISE \
   --autoscale_max_slots=450 \
-  --ignore_idle_slots=false \
+  --ignore_idle_slots=true \
   RESERVATION_ID
 ```
 
@@ -72,11 +74,11 @@ bq mk \
 
 ## 2. `ALTER_RESERVATION`
 
-Triggered when resizing or modifying an existing reservation.
+Triggered when resizing or modifying an existing reservation, and also when the reservation keeps its size but has a baseline (`prev_slot_capacity` above `0`): the savings are simulated with no baseline, so the operation moves the baseline to autoscaling.
 
 - **Target**: Use the exact existing reservation resource path from `reservation` (`<project>:<location>.<id>`).
-- **Selective Update**: Only modify options that have changed (`autoscale_max_slots` and `edition` if updated).
-- **Rollback Tracking**: Note `prev_max_reservation_size` in your proposal summary so the operator can roll back if needed.
+- **Options**: Set `autoscale_max_slots` and `slot_capacity` from the operation, and `edition` if it differs from the reservation's current one. `slot_capacity` is always `0`: the savings are simulated on autoscaling alone, so a baseline left on the reservation is billed on top of them. Check the reservation's current baseline first, and stop if a capacity commitment covers it.
+- **Rollback Tracking**: Note `prev_max_reservation_size` and `prev_slot_capacity` in your proposal summary so the operator can roll back if needed.
 
 ### 1. BigQuery SQL DDL
 
@@ -84,7 +86,10 @@ Documentation: [BigQuery SQL ALTER RESERVATION](https://cloud.google.com/bigquer
 
 ```sql
 ALTER RESERVATION `ADMIN_PROJECT.region-LOCATION.RESERVATION_ID`
-SET OPTIONS (autoscale_max_slots = 400);
+SET OPTIONS (
+  slot_capacity = 0,           -- from "slot_capacity"
+  autoscale_max_slots = 400    -- from "autoscale_max_slots"
+);
 ```
 
 ### 2. Google Terraform Resource
@@ -93,7 +98,9 @@ Documentation: [`google_bigquery_reservation`](https://registry.terraform.io/pro
 
 ```hcl
 resource "google_bigquery_reservation" "reservation" {
-  # Modify autoscale.max_slots on the existing reservation resource
+  # Modify slot_capacity and autoscale.max_slots on the existing reservation resource
+  slot_capacity = 0
+
   autoscale {
     max_slots = 400
   }
@@ -110,6 +117,7 @@ bq update \
   --project_id=ADMIN_PROJECT \
   --location=LOCATION \
   --reservation \
+  --slots=0 \
   --autoscale_max_slots=400 \
   RESERVATION_ID
 ```
@@ -119,6 +127,10 @@ bq update \
 ## 3. `ENABLE_FLUID_AUTOSCALING`
 
 Configures the BigQuery admin project to allow fluid autoscaling across reservations in the region.
+
+The operation is listed for every recommendation with a simulated reservation, also when the reservation keeps its size and no `CREATE_RESERVATION` or `ALTER_RESERVATION` comes before it: the savings assume fluid autoscaling. If the reservation is already in the list, this step has nothing to change.
+
+Each operation names one reservation by `project`, `location` and `reservation_id`. When a row has two reservations in the same admin project and location, add both IDs to the list in one statement: the option replaces the whole list, so a second statement written from the same starting list would drop the first reservation.
 
 > [!WARNING]
 > **Append Only**: Always inspect the existing project configuration first. Append the new reservation ID to the existing list—**never overwrite** the array, or other reservations in the project will lose fluid autoscaling.
