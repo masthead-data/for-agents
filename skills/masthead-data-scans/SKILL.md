@@ -57,7 +57,6 @@ The scan table has these columns; extra columns are ignored. Examples and the re
 * At least 14 days of history when the scan is created.
 * Aggregated metrics only — never store raw rows.
 * All source tables in one BigQuery location, the same as the `masthead_dq` dataset.
-* At most 1,000 series per scan.
 * Partition the table by `timestamp` (day) and cluster by `table_reference, rule_name`, so Masthead's reads stay cheap.
 
 ### Scan type
@@ -126,7 +125,7 @@ Run with the user's credentials and fix every failure before any DDL:
    FROM (<history SQL>)
    ```
 
-   `row_count` must be above 0, `malformed_table_references` and `null_rows` must be 0, `series` at most 1,000, and `min_timestamp` should reach back at least 14 days. `row_count` should equal `series × periods`; if it is lower, some series miss periods — zero-fill them (see the reference) or agree with the user that those gaps are real. Raise `future_rows` above 0 with the user.
+   `row_count` must be above 0, `malformed_table_references` and `null_rows` must be 0, and `min_timestamp` should reach back at least 14 days. `row_count` should equal `series × periods`; if it is lower, some series miss periods — zero-fill them (see the reference) or agree with the user that those gaps are real. Raise `future_rows` above 0 with the user.
 
 3. Read the location of every source dataset with `bq show --format=prettyjson <project>:<dataset>` (the `location` field). They must all match.
 
