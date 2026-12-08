@@ -9,13 +9,13 @@ Each element of `principals` is one BigQuery assignment to create, with every `O
 ```json
 {
   "action": "RESERVATION_CONFIG",
-  "reservation": "projects/ADMIN_PROJECT/locations/EU/reservations/RESERVATION_ID",
+  "reservation": "projects/BQ_ADMIN_PROJECT/locations/EU/reservations/STANDARD_RESERVATION_ID",
   "principals": [
     {
       "email": "etl-runner@my-project.iam.gserviceaccount.com",
       "principal": "principal://iam.googleapis.com/projects/-/serviceAccounts/etl-runner@my-project.iam.gserviceaccount.com",
       "source_project": "my-project",
-      "job_type": "PIPELINE"
+      "job_type": "QUERY"
     }
   ]
 }
@@ -25,7 +25,7 @@ Each element of `principals` is one BigQuery assignment to create, with every `O
 | --- | --- |
 | `principal` | the `principal` option verbatim (`principal://goog/subject/…` for users, `principal://iam.googleapis.com/projects/-/serviceAccounts/…` for service accounts) |
 | `source_project` | `assignee = 'projects/<source_project>'`—the project the principal's jobs run in, not the admin project |
-| `job_type` | the `job_type` option: `QUERY` or `PIPELINE` (load, copy, extract). A principal running both kinds appears twice, once per kind—create both assignments |
+| `job_type` | the `job_type` option verbatim. Recommendations cover query jobs, so the value is `QUERY` |
 | `email` | display only; never derive `principal` from it yourself |
 
 `reservation` may name a reservation that does not exist yet (`BQ_ADMIN_PROJECT` / `<EDITION>_RESERVATION_ID` placeholders, such as `STANDARD_RESERVATION_ID`): create it first with the row's `CREATE_RESERVATION` action, then use the same name here.
@@ -51,7 +51,7 @@ Documentation: [BigQuery SQL CREATE ASSIGNMENT](https://cloud.google.com/bigquer
 CREATE ASSIGNMENT `ADMIN_PROJECT.region-LOCATION.RESERVATION_ID.ASSIGNMENT_NAME`
 OPTIONS (
   assignee = 'projects/<source_project>',
-  job_type = '<job_type>',            -- QUERY or PIPELINE
+  job_type = '<job_type>',            -- QUERY
   principal = '<principal>'           -- principal://… string from the element
 );
 ```

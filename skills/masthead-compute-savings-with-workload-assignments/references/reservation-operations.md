@@ -27,7 +27,7 @@ Documentation: [BigQuery SQL CREATE RESERVATION](https://cloud.google.com/bigque
 ```sql
 CREATE RESERVATION `BQ_ADMIN_PROJECT.region-LOCATION.RESERVATION_ID`
 OPTIONS (
-  edition = ENTERPRISE,        -- from "edition"
+  edition = 'ENTERPRISE',      -- from "edition"
   slot_capacity = 0,           -- autoscale only (baseline = 0)
   autoscale_max_slots = 450,   -- from "autoscale_max_slots"
   ignore_idle_slots = true
