@@ -18,6 +18,7 @@ Triggered when the recommendation establishes a new reservation for an unreserve
 - **Baseline Slots**: Set `slot_capacity` from the operation. It is always `0`: the savings are simulated on autoscaling alone, with no baseline.
 - **Max Autoscaling**: Set `autoscale_max_slots` to the exact value from the operation.
 - **Edition**: Set `edition` (`STANDARD`, `ENTERPRISE`, or `ENTERPRISE_PLUS`) from the operation.
+- **Idle Slots**: Set `ignore_idle_slots` to `true`. A `STANDARD` reservation can't share idle slots, and BigQuery rejects `false` for it. The savings are simulated on the reservation's own autoscaling. For `ENTERPRISE` and `ENTERPRISE_PLUS`, `false` is also valid: the reservation then uses idle baseline or committed slots of the same edition before it autoscales.
 
 ### 1. BigQuery SQL DDL
 
@@ -29,7 +30,7 @@ OPTIONS (
   edition = ENTERPRISE,        -- from "edition"
   slot_capacity = 0,           -- autoscale only (baseline = 0)
   autoscale_max_slots = 450,   -- from "autoscale_max_slots"
-  ignore_idle_slots = false
+  ignore_idle_slots = true
 );
 ```
 
@@ -44,7 +45,7 @@ resource "google_bigquery_reservation" "reservation" {
   location          = "LOCATION"
   slot_capacity     = 0
   edition           = "ENTERPRISE"
-  ignore_idle_slots = false
+  ignore_idle_slots = true
 
   autoscale {
     max_slots = 450
@@ -65,7 +66,7 @@ bq mk \
   --slots=0 \
   --edition=ENTERPRISE \
   --autoscale_max_slots=450 \
-  --ignore_idle_slots=false \
+  --ignore_idle_slots=true \
   RESERVATION_ID
 ```
 

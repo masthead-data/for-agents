@@ -110,12 +110,13 @@ In database connections (Looker, Metabase, Tableau, Python BigQuery Client):
 
 Documentation: [`google_bigquery_reservation_assignment`](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/bigquery_reservation_assignment)
 
-To manage workload assignments declaratively via Terraform:
+To manage workload assignments declaratively via Terraform, declare one resource per element of `principals`. Without `principal`, the assignment moves every job of the project:
 
 ```hcl
-resource "google_bigquery_reservation_assignment" "query_assignment" {
-  assignee    = "projects/SOURCE_PROJECT"
-  job_type    = "QUERY"
+resource "google_bigquery_reservation_assignment" "principal_assignment" {
+  assignee    = "projects/SOURCE_PROJECT"   # from "source_project"
+  job_type    = "QUERY"                     # from "job_type"
+  principal   = "principal://iam.googleapis.com/projects/-/serviceAccounts/runner-sa@PROJECT.iam.gserviceaccount.com"
   reservation = google_bigquery_reservation.reservation.id
 }
 ```
@@ -150,9 +151,24 @@ bq mk --reservation_assignment \
   --principal="principal://iam.googleapis.com/projects/-/serviceAccounts/runner-sa@PROJECT.iam.gserviceaccount.com"
 ```
 
-### Route Back to On-Demand
+### Route Principal to On-Demand
 
-When routing an entire project or principal back to on-demand, delete its query reservation assignment:
+A `RESERVATION_CONFIG` action with `"reservation": "none"` assigns the principal to `none`. Assignments to `none` are supported for `QUERY` jobs only:
+
+```bash
+bq mk --reservation_assignment \
+  --project_id=ADMIN_PROJECT \
+  --location=LOCATION \
+  --reservation_id=none \
+  --job_type=QUERY \
+  --assignee_type=PROJECT \
+  --assignee_id=SOURCE_PROJECT \
+  --principal="principal://iam.googleapis.com/projects/-/serviceAccounts/runner-sa@PROJECT.iam.gserviceaccount.com"
+```
+
+### Remove Assignment
+
+Deleting a principal's assignment does not route it to on-demand: its jobs fall back to the assignment of the project, folder or organization, and run on-demand only when there is none. Use it to roll back an assignment you created:
 
 ```bash
 # 1. Identify assignment ID
@@ -175,4 +191,4 @@ bq rm --reservation_assignment \
 Ensure every principal in the recommendation has been granted `roles/bigquery.resourceEditor` (which provides `bigquery.reservations.use`) on the target reservation resource.
 
 > [!NOTE]
-> Because BigQuery standard SQL does **not** support `GRANT` statements on reservation resources, this permission must be granted using declarative Terraform ([`google_project_iam_member`](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/google_project_iam#google_project_iam_member) with an IAM condition) or the `bq` CLI fallback (`bq get/set-iam-policy --reservation`). See [reservation-operations.md](file:///Users/maxostapenko/masthead/for-agents/skills/masthead-compute-savings-with-workload-assignments/references/reservation-operations.md#4-allow_flexible_assignment). Without this IAM binding, query jobs targeting the reservation will fail with permission denied errors.
+> Because BigQuery standard SQL does **not** support `GRANT` statements on reservation resources, this permission must be granted using declarative Terraform ([`google_project_iam_member`](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/google_project_iam#google_project_iam_member) with an IAM condition) or the `bq` CLI fallback (`bq get/set-iam-policy --reservation`). See [reservation-operations.md](reservation-operations.md#4-allow_flexible_assignment). Without this IAM binding, query jobs targeting the reservation will fail with permission denied errors.
